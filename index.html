@@ -1,0 +1,430 @@
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="user-scalable=no">
+    <title>EXTREME VOLUME SHADER - GPU KILLER</title>
+    <style>
+        body {
+            background: #000;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+        }
+        #c1 {
+            position: fixed;
+            left: 0px;
+            top: 0px;
+            width: 100%;
+            height: 100%;
+        }
+        #ui-container {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            background: rgba(0,0,0,0.7);
+            padding: 10px;
+            border-radius: 5px;
+            color: white;
+            font-family: monospace;
+            z-index: 100;
+        }
+        #warning {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: red;
+            font-size: 24px;
+            font-weight: bold;
+            text-align: center;
+            background: rgba(0,0,0,0.9);
+            padding: 20px;
+            border: 3px solid red;
+            z-index: 1000;
+        }
+        #error {
+            position: fixed;
+            bottom: 10px;
+            left: 10px;
+            background: rgba(255,0,0,0.7);
+            color: white;
+            padding: 10px;
+            border-radius: 5px;
+            display: none;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="c1"></canvas>
+    <div id="ui-container">
+        <div>GPU LOAD: <span id="gpu-load">EXTREME</span></div>
+        <div>FPS: <span id="fps-counter">0</span></div>
+        <div>ITERATIONS: <span id="iterations">8</span></div>
+        <div>RAY STEPS: <span id="ray-steps">1024</span></div>
+    </div>
+    <div id="warning">
+        WARNING:这个逆天程序很吃配置<br>
+        你的设备可能会爆掉
+    </div>
+    <div id="error"></div>
+    <script>
+        
+    // Show warning for 1。7 seconds
+    setTimeout(() => {
+        document.getElementById('warning').style.display = 'block';
+        setTimeout(() => {
+            document.getElementById('warning').style.display = 'none';
+        }, 1700);
+    }, 1000);
+    
+    // Performance killer settings
+    const MAX_ITERATIONS = 3;
+    const RAY_STEPS = 512;
+    const SOLVER_STEPS = 2;
+    const MAX_OPTIM_STEPS = 20;
+    
+    var cx, cy;
+    var glposition;
+    var glright;
+    var glforward;
+    var glup;
+    var glorigin;
+    var glx;
+    var gly;
+    var gllen;
+    var canvas;
+    var gl;
+    var date = new Date();
+    var md = 0,mx,my;
+    var t2,t1 = date.getTime();
+    var mx = 0, my = 0, mx1 = 0, my1 = 0, lasttimen = 0;
+    var ml = 0, mr = 0, mm = 0;
+    var len = 1.6;
+    var ang1 = 2.8;
+    var ang2 = 0.4;
+    var cenx = 0.0;
+    var ceny = 0.0;
+    var cenz = 0.0;
+    
+    // Complex kernel function
+    var KERNEL = `
+float kernal(vec3 ver) {
+    vec3 a = ver;
+    float b, c, d, e;
+    float f = 0.0;
+    
+    // Fractal iterations
+    for(int i=0; i<8; i++) {
+        b = length(a);
+        if(b > 4.0) break;
+        
+        c = atan(a.y, a.x)*8.0;
+        e = 1.0/b;
+        d = acos(a.z/b)*8.0;
+        b = pow(b, 8.0);
+        
+        a = vec3(
+            b*sin(d)*cos(c),
+            b*sin(d)*sin(c),
+            b*cos(d)
+        ) + ver;
+        
+        if(b > 6.0) break;
+    }
+    return 4.0 - dot(a, a);
+}`;
+
+    var vertshader;
+    var fragshader;
+    var shaderProgram;
+    
+    // FPS counter
+    var frameCount = 0;
+    var lastTime = performance.now();
+    var fps = 0;
+    
+    function updateFPS() {
+        frameCount++;
+        var currentTime = performance.now();
+        if (currentTime - lastTime >= 1000) {
+            fps = frameCount;
+            frameCount = 0;
+            lastTime = currentTime;
+            document.getElementById('fps-counter').textContent = fps;
+            document.getElementById('iterations').textContent = MAX_ITERATIONS;
+            document.getElementById('ray-steps').textContent = RAY_STEPS;
+        }
+    }
+    
+    function showError(message) {
+        const errorDiv = document.getElementById('error');
+        errorDiv.textContent = message;
+        errorDiv.style.display = 'block';
+        console.error(message);
+    }
+    
+    function ontimer() {
+        try {
+            // Add constant rotation
+            ang1 += 0.005;
+            ang2 += 0.002;
+            
+            // Add subtle pulsing effect
+            len = 1.6 + 0.1 * Math.sin(performance.now() * 0.001);
+            
+            draw();
+            updateFPS();
+            window.requestAnimationFrame(ontimer);
+        } catch (e) {
+            showError('Rendering error: ' + e.message);
+        }
+    }
+    
+    // Mouse event handlers
+    document.addEventListener("mousedown", function (ev) {
+        var oEvent = ev || event;
+        if (oEvent.button == 0) ml = 1;
+        if (oEvent.button == 2) mr = 1;
+        mx = oEvent.clientX;
+        my = oEvent.clientY;
+        ev.preventDefault();
+    }, false);
+    
+    document.addEventListener("mouseup", function (ev) {
+        var oEvent = ev || event;
+        if (oEvent.button == 0) ml = 0;
+        if (oEvent.button == 2) mr = 0;
+    }, false);
+    
+    document.addEventListener("mousemove", function (ev) {
+        var oEvent = ev || event;
+        if (ml == 1) {
+            ang1 += (oEvent.clientX - mx) * 0.002;
+            ang2 += (oEvent.clientY - my) * 0.002;
+            mm = 1;
+        }
+        if (mr == 1) {
+            var l = len * 4.0 / (cx + cy);
+            cenx += l * (-(oEvent.clientX - mx) * Math.sin(ang1) - (oEvent.clientY - my) * Math.sin(ang2) * Math.cos(ang1));
+            ceny += l * ((oEvent.clientY - my) * Math.cos(ang2));
+            cenz += l * ((oEvent.clientX - mx) * Math.cos(ang1) - (oEvent.clientY - my) * Math.sin(ang2) * Math.sin(ang1));
+            mm = 1;
+        }
+        mx = oEvent.clientX;
+        my = oEvent.clientY;
+        ev.preventDefault();
+    }, false);
+    
+    document.addEventListener("wheel", function (ev) {
+        ev.preventDefault();
+        len *= Math.exp(-0.001 * ev.deltaY);
+    }, false);
+    
+    document.oncontextmenu = function (event) {
+        event.preventDefault();
+    };
+    
+    function draw() {
+        try {
+            gl.uniform1f(glx, cx * 2.0 / (cx + cy));
+            gl.uniform1f(gly, cy * 2.0 / (cx + cy));
+            gl.uniform1f(gllen, len);
+            gl.uniform3f(glorigin, len * Math.cos(ang1) * Math.cos(ang2) + cenx, len * Math.sin(ang2) + ceny, len * Math.sin(ang1) * Math.cos(ang2) + cenz);
+            gl.uniform3f(glright, Math.sin(ang1), 0, -Math.cos(ang1));
+            gl.uniform3f(glup, -Math.sin(ang2) * Math.cos(ang1), Math.cos(ang2), -Math.sin(ang2) * Math.sin(ang1));
+            gl.uniform3f(glforward, -Math.cos(ang1) * Math.cos(ang2), -Math.sin(ang2), -Math.sin(ang1) * Math.cos(ang2));
+            
+            gl.drawArrays(gl.TRIANGLES, 0, 6);
+        } catch (e) {
+            showError('Draw error: ' + e.message);
+        }
+    }
+    
+    window.onresize = function () {
+        cx = window.innerWidth;
+        cy = window.innerHeight;
+        
+        canvas.width = cx;
+        canvas.height = cy;
+        if (gl) {
+            gl.viewport(0, 0, cx, cy);
+        }
+    };
+    
+    window.onload = function () {
+        try {
+            cx = window.innerWidth || 800;
+            cy = window.innerHeight || 600;
+            
+            canvas = document.getElementById('c1');
+            canvas.width = cx;
+            canvas.height = cy;
+            
+            // Try to get WebGL context with fallback
+            var contextOptions = {
+                powerPreference: "high-performance",
+                antialias: false,
+                depth: false,
+                stencil: false
+            };
+            
+            gl = canvas.getContext('webgl', contextOptions) || canvas.getContext('experimental-webgl', contextOptions);
+            
+            if (!gl) {
+                showError('WebGL not supported in your browser');
+                return;
+            }
+            
+            var positions = [-1.0, -1.0, 0.0, 1.0, -1.0, 0.0, 1.0, 1.0, 0.0, -1.0, -1.0, 0.0, 1.0, 1.0, 0.0, -1.0, 1.0, 0.0];
+            
+            // Simplified vertex shader (WebGL 1 compatible)
+            var VSHADER_SOURCE = `
+                attribute vec4 position;
+                varying vec3 dir, localdir;
+                uniform vec3 right, forward, up, origin;
+                uniform float x, y;
+                void main() {
+                    gl_Position = position;
+                    dir = forward + right * position.x*x + up * position.y*y;
+                    localdir.x = position.x*x;
+                    localdir.y = position.y*y;
+                    localdir.z = -1.0;
+                }`;
+            
+            // Complex fragment shader
+            var FSHADER_SOURCE = `
+                precision highp float;
+                #define PI 3.14159265358979324
+                #define MAX_STEPS ${RAY_STEPS}
+                #define SOLVER ${SOLVER_STEPS}
+                varying vec3 dir, localdir;
+                uniform vec3 right, forward, up, origin;
+                uniform float len;
+                
+                float kernal(vec3 ver);
+                
+                void main() {
+                    vec3 color = vec3(0.0);
+                    int hit = 0;
+                    float v, v1, v2;
+                    float r1, r2, r3, m1, m2, m3;
+                    vec3 ver, n;
+                    const float step = 0.002;
+                    
+                    v1 = kernal(origin + dir * (step*len));
+                    v2 = kernal(origin);
+                    
+                    for (int k = 2; k < MAX_STEPS; k++) {
+                        if (hit == 1) break;
+                        
+                        ver = origin + dir * (step*len*float(k));
+                        v = kernal(ver);
+                        
+                        if (v > 0.0 && v1 < 0.0) {
+                            r1 = step * len*float(k - 1);
+                            r2 = step * len*float(k);
+                            m1 = kernal(origin + dir * r1);
+                            m2 = kernal(origin + dir * r2);
+                            
+                            for (int l = 0; l < SOLVER; l++) {
+                                r3 = (r1 + r2) * 0.5;
+                                m3 = kernal(origin + dir * r3);
+                                if (m3 > 0.0) { r2 = r3; m2 = m3; }
+                                else { r1 = r3; m1 = m3; }
+                            }
+                            
+                            if (r3 < 2.0 * len) {
+                                hit = 1;
+                                ver = origin + dir * r3;
+                                
+                                // Calculate normal
+                                float eps = r3 * 0.00025;
+                                n.x = kernal(ver - right * eps) - kernal(ver + right * eps);
+                                n.y = kernal(ver - up * eps) - kernal(ver + up * eps);
+                                n.z = kernal(ver + forward * eps) - kernal(ver - forward * eps);
+                                n = normalize(n);
+                                
+                                // Simple lighting
+                                vec3 lightDir = normalize(vec3(1.0, 1.0, 0.5));
+                                float diff = max(0.0, dot(n, lightDir));
+                                
+                                // Color based on position
+                                color = vec3(
+                                    0.5 + 0.5 * sin(ver.x * 5.0),
+                                    0.5 + 0.5 * cos(ver.y * 5.0),
+                                    0.5 + 0.5 * sin(ver.z * 5.0)
+                                ) * diff;
+                                
+                                break;
+                            }
+                        }
+                        v2 = v1;
+                        v1 = v;
+                    }
+                    
+                    gl_FragColor = vec4(color, 1.0);
+                }
+                ${KERNEL}`;
+
+            // Create and compile shaders
+            vertshader = gl.createShader(gl.VERTEX_SHADER);
+            fragshader = gl.createShader(gl.FRAGMENT_SHADER);
+            shaderProgram = gl.createProgram();
+            
+            gl.shaderSource(vertshader, VSHADER_SOURCE);
+            gl.compileShader(vertshader);
+            if (!gl.getShaderParameter(vertshader, gl.COMPILE_STATUS)) {
+                showError('Vertex shader error: ' + gl.getShaderInfoLog(vertshader));
+                return;
+            }
+            
+            gl.shaderSource(fragshader, FSHADER_SOURCE);
+            gl.compileShader(fragshader);
+            if (!gl.getShaderParameter(fragshader, gl.COMPILE_STATUS)) {
+                showError('Fragment shader error: ' + gl.getShaderInfoLog(fragshader));
+                return;
+            }
+            
+            gl.attachShader(shaderProgram, vertshader);
+            gl.attachShader(shaderProgram, fragshader);
+            gl.linkProgram(shaderProgram);
+            if (!gl.getProgramParameter(shaderProgram, gl.LINK_STATUS)) {
+                showError('Shader program error: ' + gl.getProgramInfoLog(shaderProgram));
+                return;
+            }
+            
+            gl.useProgram(shaderProgram);
+            
+            // Get uniform and attribute locations
+            glposition = gl.getAttribLocation(shaderProgram, 'position');
+            glright = gl.getUniformLocation(shaderProgram, 'right');
+            glforward = gl.getUniformLocation(shaderProgram, 'forward');
+            glup = gl.getUniformLocation(shaderProgram, 'up');
+            glorigin = gl.getUniformLocation(shaderProgram, 'origin');
+            glx = gl.getUniformLocation(shaderProgram, 'x');
+            gly = gl.getUniformLocation(shaderProgram, 'y');
+            gllen = gl.getUniformLocation(shaderProgram, 'len');
+            
+            // Set up vertex buffer
+            var buffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+            gl.vertexAttribPointer(glposition, 3, gl.FLOAT, false, 0, 0);
+            gl.enableVertexAttribArray(glposition);
+            
+            // Set viewport
+            gl.viewport(0, 0, cx, cy);
+            gl.clearColor(0.0, 0.0, 0.0, 1.0);
+            
+            // Start rendering
+            ontimer();
+            
+        } catch (e) {
+            showError('Initialization error: ' + e.message);
+        }
+    };
+    </script>
+</body>
+</html>
